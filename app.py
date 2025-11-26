@@ -355,6 +355,7 @@ def proxy_download():
 
 @app.route('/api/stream', methods=['POST'])
 def stream_video():
+    temp_dir = None
     try:
         data = request.get_json()
         url = data.get('url')
@@ -362,29 +363,41 @@ def stream_video():
         if not url:
             return jsonify({'error': 'URL is required'}), 400
         
+        # Create temp directory
+        temp_dir = tempfile.mkdtemp()
+        output_path = os.path.join(temp_dir, 'video.%(ext)s')
+        
         ydl_opts = get_ydl_opts()
         ydl_opts['format'] = 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best'
         ydl_opts['quiet'] = True
         ydl_opts['no_warnings'] = True
-        
-        # Download to memory/temp buffer
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.mp4') as tmp_file:
-            temp_path = tmp_file.name
-        
-        ydl_opts['outtmpl'] = temp_path.replace('.mp4', '')
+        ydl_opts['outtmpl'] = output_path
+        ydl_opts['socket_timeout'] = 30
         
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 title = info.get('title', 'video')
+                ext = info.get('ext', 'mp4')
                 
-            # Read the downloaded file
-            with open(temp_path, 'rb') as f:
+            # Find the downloaded file
+            video_file = None
+            for fname in os.listdir(temp_dir):
+                if fname.startswith('video.'):
+                    video_file = os.path.join(temp_dir, fname)
+                    break
+            
+            if not video_file or not os.path.exists(video_file):
+                raise Exception('Video file not created')
+            
+            # Read the file
+            with open(video_file, 'rb') as f:
                 video_data = f.read()
             
-            # Clean up temp file
-            os.remove(temp_path)
+            if len(video_data) == 0:
+                raise Exception('Downloaded video is empty')
             
+            # Prepare response
             def generate():
                 yield video_data
             
@@ -398,9 +411,6 @@ def stream_video():
             return response
             
         except Exception as ydl_error:
-            # Clean up temp file if it exists
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
             raise ydl_error
             
     except Exception as e:
@@ -413,6 +423,12 @@ def stream_video():
             clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
         
         return jsonify({'error': f'Download failed: {clean_error}'}), 500
+        
+    finally:
+        # Clean up temp directory
+        if temp_dir and os.path.exists(temp_dir):
+            import shutil
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
