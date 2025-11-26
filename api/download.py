@@ -1,8 +1,6 @@
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify
 from flask_cors import CORS
 import yt_dlp
-import os
-import tempfile
 import traceback
 
 app = Flask(__name__)
