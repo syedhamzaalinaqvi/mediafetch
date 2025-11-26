@@ -475,37 +475,50 @@
                 }
                 
                 if (data.download_url) {
+                    const filename = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                    
                     try {
-                        const videoResponse = await fetch(data.download_url, { mode: 'cors', headers: { 'Accept': '*/*' } });
+                        const videoResponse = await fetch(data.download_url, { 
+                            mode: 'cors',
+                            credentials: 'omit',
+                            headers: { 'Accept': '*/*' } 
+                        });
                         
                         if (videoResponse.ok) {
                             const blob = await videoResponse.blob();
-                            const blobUrl = window.URL.createObjectURL(blob);
                             
-                            const link = document.createElement('a');
-                            link.href = blobUrl;
-                            link.download = `${data.title || 'video'}.${data.ext || 'mp4'}`;
-                            document.body.appendChild(link);
-                            link.click();
-                            document.body.removeChild(link);
-                            
-                            window.URL.revokeObjectURL(blobUrl);
-                            showSuccess('Download complete!');
+                            if (blob.size > 1000) {
+                                const blobUrl = window.URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = blobUrl;
+                                link.download = filename;
+                                document.body.appendChild(link);
+                                link.click();
+                                document.body.removeChild(link);
+                                
+                                setTimeout(() => {
+                                    window.URL.revokeObjectURL(blobUrl);
+                                }, 100);
+                                
+                                showSuccess('Download complete!');
+                            } else {
+                                throw new Error('File too small - invalid video');
+                            }
                         } else {
                             throw new Error('CORS_BLOCKED');
                         }
                     } catch (corsError) {
                         const link = document.createElement('a');
-                        link.href = `/api/proxy?url=${encodeURIComponent(data.download_url)}&filename=${encodeURIComponent(data.title || 'video')}.${data.ext || 'mp4'}`;
-                        link.download = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                        link.href = `/api/proxy?url=${encodeURIComponent(data.download_url)}&filename=${encodeURIComponent(filename)}`;
+                        link.download = filename;
                         document.body.appendChild(link);
                         link.click();
                         document.body.removeChild(link);
                         
-                        showSuccess('Download started!');
+                        showSuccess('Download started! Check your downloads folder.');
                     }
                 } else {
-                    throw new Error('No download URL');
+                    throw new Error('No download URL received');
                 }
             } catch (error) {
                 showError(error.message);

@@ -285,16 +285,38 @@ def proxy_download():
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': '*/*',
             'Accept-Language': 'en-US,en;q=0.9',
-            'Referer': url
+            'Accept-Encoding': 'gzip, deflate, br',
+            'Range': 'bytes=0-'
         }
         
-        resp = requests.get(url, headers=headers, stream=True, timeout=60)
+        # Extract domain for referer
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(url)
+            referer = f"{parsed.scheme}://{parsed.netloc}"
+            headers['Referer'] = referer
+        except:
+            pass
+        
+        resp = requests.get(url, headers=headers, stream=True, timeout=30, allow_redirects=True)
+        
+        # Check for common errors
+        if resp.status_code == 403 or resp.status_code == 401:
+            return jsonify({'error': 'Access denied by video server. URL may have expired. Try fetching the video again.'}), 403
+        if resp.status_code == 404:
+            return jsonify({'error': 'Video URL not found. It may have been deleted or expired.'}), 404
+        
         resp.raise_for_status()
         
         content_type = resp.headers.get('Content-Type', 'video/mp4')
+        content_length = resp.headers.get('Content-Length')
+        
+        # Validate we're getting a video file
+        if content_length and int(content_length) < 1000:
+            return jsonify({'error': 'Downloaded file is too small - likely not a valid video'}), 400
         
         def generate():
-            for chunk in resp.iter_content(chunk_size=8192):
+            for chunk in resp.iter_content(chunk_size=16384):
                 if chunk:
                     yield chunk
         
@@ -305,18 +327,25 @@ def proxy_download():
         response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
         response.headers['Access-Control-Allow-Origin'] = '*'
         
-        content_length = resp.headers.get('Content-Length')
         if content_length:
             response.headers['Content-Length'] = content_length
         
         return response
         
-    except requests.exceptions.Timeout:
-        return jsonify({'error': 'Download timeout - video may be too large'}), 504
+    except requests.exceptions.ConnectTimeout:
+        return jsonify({'error': 'Connection timeout - server not responding'}), 504
+    except requests.exceptions.ReadTimeout:
+        return jsonify({'error': 'Download timeout - took too long'}), 504
+    except requests.exceptions.HTTPError as e:
+        return jsonify({'error': f'Server error: {e.response.status_code}'}), e.response.status_code
     except requests.exceptions.RequestException as e:
-        return jsonify({'error': f'Failed to download: {str(e)}'}), 500
+        error_msg = str(e).lower()
+        if 'connection' in error_msg or 'timeout' in error_msg:
+            return jsonify({'error': 'Server connection failed. Try again in a moment.'}), 503
+        return jsonify({'error': f'Download failed: {str(e)}'}), 500
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        print(f"Proxy error: {e}")
+        return jsonify({'error': f'Unexpected error: {str(e)}'}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
