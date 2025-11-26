@@ -168,6 +168,7 @@
     <script>
         let currentUrl = '';
         let videoFormats = [];
+        let cobaltUrl = null;
 
         async function fetchVideoInfo() {
             const url = document.getElementById('videoUrl').value.trim();
@@ -209,10 +210,12 @@
         }
 
         function displayVideoInfo(data) {
-            document.getElementById('thumbnail').src = data.thumbnail;
-            document.getElementById('videoTitle').textContent = data.title;
-            document.getElementById('platform').textContent = data.platform;
-            document.getElementById('uploader').textContent = data.uploader;
+            cobaltUrl = data.cobalt_url || null;
+            
+            document.getElementById('thumbnail').src = data.thumbnail || '';
+            document.getElementById('videoTitle').textContent = data.title || 'Video';
+            document.getElementById('platform').textContent = data.platform || 'Unknown';
+            document.getElementById('uploader').textContent = data.uploader || 'Unknown';
             document.getElementById('duration').textContent = formatDuration(data.duration);
 
             videoFormats = data.formats;
@@ -245,6 +248,24 @@
             downloadBtn.disabled = true;
             downloadBtn.textContent = '⏳ Getting download link...';
             
+            if (cobaltUrl) {
+                const link = document.createElement('a');
+                link.href = cobaltUrl;
+                link.target = '_blank';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                
+                showError('✅ Download started! Your video should begin downloading shortly.', 'info');
+                downloadBtn.textContent = '✅ Download Started!';
+                
+                setTimeout(() => {
+                    downloadBtn.textContent = '⬇️ Download Video';
+                    downloadBtn.disabled = false;
+                }, 3000);
+                return;
+            }
+            
             try {
                 const response = await fetch('/api/download', {
                     method: 'POST',
@@ -253,7 +274,8 @@
                     },
                     body: JSON.stringify({ 
                         url: currentUrl,
-                        format_id: formatId 
+                        format_id: formatId,
+                        cobalt_url: cobaltUrl
                     })
                 });
 

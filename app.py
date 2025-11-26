@@ -3,9 +3,61 @@ from flask_cors import CORS
 import yt_dlp
 import traceback
 import os
+import requests
 
 app = Flask(__name__, static_folder='public')
 CORS(app)
+
+COBALT_API = "https://api.cobalt.tools"
+
+def is_youtube_url(url):
+    youtube_patterns = ['youtube.com', 'youtu.be', 'youtube.co']
+    return any(pattern in url.lower() for pattern in youtube_patterns)
+
+def get_video_via_cobalt(url):
+    try:
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json"
+        }
+        payload = {
+            "url": url,
+            "vQuality": "720"
+        }
+        response = requests.post(COBALT_API, json=payload, headers=headers, timeout=30)
+        data = response.json()
+        
+        if data.get('status') == 'picker' and 'picker' in data:
+            video_item = next((item for item in data['picker'] if item.get('type') == 'video'), None)
+            if video_item:
+                return {'url': video_item.get('url')}
+        elif data.get('status') == 'redirect' or data.get('status') == 'stream':
+            return {'url': data.get('url')}
+        elif data.get('url'):
+            return {'url': data.get('url')}
+        
+        return None
+    except Exception as e:
+        print(f"Cobalt API error: {e}")
+        return None
+
+def get_ydl_opts():
+    return {
+        'quiet': True,
+        'no_warnings': True,
+        'extract_flat': False,
+        'http_headers': {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.5',
+        },
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['web', 'android'],
+                'skip': ['dash', 'hls'],
+            }
+        },
+    }
 
 @app.route('/')
 def index():
@@ -27,49 +79,79 @@ def get_video_info():
         if not url:
             return jsonify({'error': 'URL is required'}), 400
         
-        ydl_opts = {
-            'quiet': True,
-            'no_warnings': True,
-            'extract_flat': False,
-        }
+        ydl_opts = get_ydl_opts()
         
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                
+                formats = []
+                if 'formats' in info:
+                    seen_qualities = set()
+                    for f in info['formats']:
+                        if f.get('vcodec') != 'none' and f.get('acodec') != 'none':
+                            quality_label = f.get('format_note', f.get('height', 'unknown'))
+                            if quality_label not in seen_qualities:
+                                formats.append({
+                                    'format_id': f.get('format_id'),
+                                    'quality': quality_label,
+                                    'ext': f.get('ext', 'mp4'),
+                                    'filesize': f.get('filesize'),
+                                    'height': f.get('height'),
+                                    'width': f.get('width')
+                                })
+                                seen_qualities.add(quality_label)
+                
+                formats = sorted(formats, key=lambda x: x.get('height', 0) if x.get('height') else 0, reverse=True)
+                
+                if not formats:
+                    formats = [{'format_id': 'best', 'quality': 'Best Available', 'ext': 'mp4', 'height': 720}]
+                
+                result = {
+                    'title': info.get('title', 'Unknown'),
+                    'thumbnail': info.get('thumbnail', ''),
+                    'duration': info.get('duration', 0),
+                    'uploader': info.get('uploader', 'Unknown'),
+                    'formats': formats[:10],
+                    'platform': info.get('extractor', 'Unknown')
+                }
+                
+                return jsonify(result)
+                
+        except Exception as ydl_error:
+            error_str = str(ydl_error).lower()
             
-            formats = []
-            if 'formats' in info:
-                seen_qualities = set()
-                for f in info['formats']:
-                    if f.get('vcodec') != 'none' and f.get('acodec') != 'none':
-                        quality_label = f.get('format_note', f.get('height', 'unknown'))
-                        if quality_label not in seen_qualities:
-                            formats.append({
-                                'format_id': f.get('format_id'),
-                                'quality': quality_label,
-                                'ext': f.get('ext', 'mp4'),
-                                'filesize': f.get('filesize'),
-                                'height': f.get('height'),
-                                'width': f.get('width')
-                            })
-                            seen_qualities.add(quality_label)
+            if 'sign in' in error_str or 'bot' in error_str or 'confirm' in error_str:
+                if is_youtube_url(url):
+                    cobalt_result = get_video_via_cobalt(url)
+                    if cobalt_result:
+                        return jsonify({
+                            'title': 'YouTube Video',
+                            'thumbnail': '',
+                            'duration': 0,
+                            'uploader': 'YouTube',
+                            'formats': [{'format_id': 'cobalt', 'quality': '720p', 'ext': 'mp4', 'height': 720}],
+                            'platform': 'youtube',
+                            'use_cobalt': True,
+                            'cobalt_url': cobalt_result['url']
+                        })
+                
+                return jsonify({
+                    'error': 'YouTube is currently blocking requests from this server. This is a known limitation with YouTube. Try other platforms like TikTok, Instagram, Twitter, etc. which work perfectly!'
+                }), 503
             
-            formats = sorted(formats, key=lambda x: x.get('height', 0) if x.get('height') else 0, reverse=True)
-            
-            result = {
-                'title': info.get('title', 'Unknown'),
-                'thumbnail': info.get('thumbnail', ''),
-                'duration': info.get('duration', 0),
-                'uploader': info.get('uploader', 'Unknown'),
-                'formats': formats[:10],
-                'platform': info.get('extractor', 'Unknown')
-            }
-            
-            return jsonify(result)
+            raise ydl_error
     
     except Exception as e:
         error_msg = str(e)
         traceback.print_exc()
-        return jsonify({'error': f'Failed to extract video info: {error_msg}'}), 500
+        
+        clean_error = error_msg
+        if '\x1b[' in clean_error:
+            import re
+            clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
+        
+        return jsonify({'error': f'Failed to extract video info: {clean_error}'}), 500
 
 @app.route('/api/download', methods=['POST', 'GET'])
 def download_video():
@@ -78,57 +160,102 @@ def download_video():
             data = request.get_json()
             url = data.get('url')
             format_id = data.get('format_id', 'best')
+            cobalt_url = data.get('cobalt_url')
         else:
             url = request.args.get('url')
             format_id = request.args.get('format_id', 'best')
+            cobalt_url = request.args.get('cobalt_url')
         
         if not url:
             return jsonify({'error': 'URL is required'}), 400
         
-        ydl_opts = {
-            'format': 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best',
-            'quiet': True,
-            'no_warnings': True,
-            'prefer_free_formats': True,
-        }
+        if cobalt_url:
+            return jsonify({
+                'success': True,
+                'download_url': cobalt_url,
+                'title': 'video',
+                'ext': 'mp4'
+            })
         
-        if format_id != 'best':
+        if format_id == 'cobalt' and is_youtube_url(url):
+            cobalt_result = get_video_via_cobalt(url)
+            if cobalt_result:
+                return jsonify({
+                    'success': True,
+                    'download_url': cobalt_result['url'],
+                    'title': 'video',
+                    'ext': 'mp4'
+                })
+            return jsonify({'error': 'Could not get download link. YouTube may be blocking this request.'}), 503
+        
+        ydl_opts = get_ydl_opts()
+        ydl_opts['format'] = 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best'
+        ydl_opts['prefer_free_formats'] = True
+        
+        if format_id not in ['best', 'cobalt']:
             selected_format = f'{format_id}+bestaudio/best[format_id={format_id}]/{format_id}'
             ydl_opts['format'] = selected_format
         
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-            
-            download_url = None
-            
-            if 'requested_formats' in info:
-                for fmt in info['requested_formats']:
-                    if fmt.get('vcodec') != 'none' and fmt.get('acodec') != 'none':
-                        download_url = fmt.get('url')
-                        break
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                
+                download_url = None
+                
+                if 'requested_formats' in info:
+                    for fmt in info['requested_formats']:
+                        if fmt.get('vcodec') != 'none' and fmt.get('acodec') != 'none':
+                            download_url = fmt.get('url')
+                            break
+                    if not download_url:
+                        return jsonify({
+                            'error': 'This video requires merging audio and video streams. Please try a different quality option or use a desktop application for best results.'
+                        }), 400
+                else:
+                    download_url = info.get('url')
+                
                 if not download_url:
                     return jsonify({
-                        'error': 'This video requires merging audio and video streams. Please try a different quality option or use a desktop application for best results.'
+                        'error': 'Could not extract a direct download URL. This video may require special handling.'
                     }), 400
-            else:
-                download_url = info.get('url')
-            
-            if not download_url:
+                
                 return jsonify({
-                    'error': 'Could not extract a direct download URL. This video may require special handling.'
-                }), 400
+                    'success': True,
+                    'download_url': download_url,
+                    'title': info.get('title', 'video'),
+                    'ext': info.get('ext', 'mp4')
+                })
+                
+        except Exception as ydl_error:
+            error_str = str(ydl_error).lower()
             
-            return jsonify({
-                'success': True,
-                'download_url': download_url,
-                'title': info.get('title', 'video'),
-                'ext': info.get('ext', 'mp4')
-            })
+            if 'sign in' in error_str or 'bot' in error_str:
+                if is_youtube_url(url):
+                    cobalt_result = get_video_via_cobalt(url)
+                    if cobalt_result:
+                        return jsonify({
+                            'success': True,
+                            'download_url': cobalt_result['url'],
+                            'title': 'video',
+                            'ext': 'mp4'
+                        })
+                
+                return jsonify({
+                    'error': 'YouTube is currently blocking requests from this server. Try other platforms like TikTok, Instagram, Twitter which work perfectly!'
+                }), 503
+            
+            raise ydl_error
     
     except Exception as e:
         error_msg = str(e)
         traceback.print_exc()
-        return jsonify({'error': f'Failed to get download link: {error_msg}'}), 500
+        
+        clean_error = error_msg
+        if '\x1b[' in clean_error:
+            import re
+            clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
+        
+        return jsonify({'error': f'Failed to get download link: {clean_error}'}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
