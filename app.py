@@ -4,6 +4,8 @@ import yt_dlp
 import traceback
 import os
 import requests
+import io
+import tempfile
 
 app = Flask(__name__, static_folder='public')
 CORS(app)
@@ -17,6 +19,10 @@ def is_youtube_url(url):
 def is_instagram_url(url):
     instagram_patterns = ['instagram.com', 'instagr.am']
     return any(pattern in url.lower() for pattern in instagram_patterns)
+
+def is_tiktok_url(url):
+    tiktok_patterns = ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com']
+    return any(pattern in url.lower() for pattern in tiktok_patterns)
 
 def get_video_via_cobalt(url):
     try:
@@ -346,6 +352,67 @@ def proxy_download():
     except Exception as e:
         print(f"Proxy error: {e}")
         return jsonify({'error': f'Unexpected error: {str(e)}'}), 500
+
+@app.route('/api/stream', methods=['POST'])
+def stream_video():
+    try:
+        data = request.get_json()
+        url = data.get('url')
+        
+        if not url:
+            return jsonify({'error': 'URL is required'}), 400
+        
+        ydl_opts = get_ydl_opts()
+        ydl_opts['format'] = 'best[ext=mp4]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best'
+        ydl_opts['quiet'] = True
+        ydl_opts['no_warnings'] = True
+        
+        # Download to memory/temp buffer
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.mp4') as tmp_file:
+            temp_path = tmp_file.name
+        
+        ydl_opts['outtmpl'] = temp_path.replace('.mp4', '')
+        
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                title = info.get('title', 'video')
+                
+            # Read the downloaded file
+            with open(temp_path, 'rb') as f:
+                video_data = f.read()
+            
+            # Clean up temp file
+            os.remove(temp_path)
+            
+            def generate():
+                yield video_data
+            
+            response = Response(
+                stream_with_context(generate()),
+                content_type='video/mp4'
+            )
+            response.headers['Content-Disposition'] = f'attachment; filename="{title}.mp4"'
+            response.headers['Content-Length'] = len(video_data)
+            
+            return response
+            
+        except Exception as ydl_error:
+            # Clean up temp file if it exists
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            raise ydl_error
+            
+    except Exception as e:
+        error_msg = str(e)
+        traceback.print_exc()
+        
+        clean_error = error_msg
+        if '\x1b[' in clean_error:
+            import re
+            clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
+        
+        return jsonify({'error': f'Download failed: {clean_error}'}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))

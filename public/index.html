@@ -441,7 +441,6 @@
         }
         
         async function downloadVideo() {
-            const formatId = document.getElementById('formatSelect').value;
             const btn = event.target;
             
             btn.disabled = true;
@@ -462,63 +461,102 @@
             }
             
             try {
-                const response = await fetch('/api/download', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: currentUrl, format_id: formatId, cobalt_url: cobaltUrl })
-                });
-                
-                const data = await response.json();
-                
-                if (!response.ok) {
-                    throw new Error(data.error || 'Failed to download');
-                }
-                
-                if (data.download_url) {
-                    const filename = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                // For TikTok, use direct stream endpoint
+                if (currentUrl.includes('tiktok.com') || currentUrl.includes('vm.tiktok.com') || currentUrl.includes('vt.tiktok.com')) {
+                    const streamResponse = await fetch('/api/stream', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: currentUrl })
+                    });
                     
-                    try {
-                        const videoResponse = await fetch(data.download_url, { 
-                            mode: 'cors',
-                            credentials: 'omit',
-                            headers: { 'Accept': '*/*' } 
-                        });
+                    if (streamResponse.ok) {
+                        const blob = await streamResponse.blob();
+                        const contentDisposition = streamResponse.headers.get('Content-Disposition');
+                        let filename = 'tiktok_video.mp4';
                         
-                        if (videoResponse.ok) {
-                            const blob = await videoResponse.blob();
-                            
-                            if (blob.size > 1000) {
-                                const blobUrl = window.URL.createObjectURL(blob);
-                                const link = document.createElement('a');
-                                link.href = blobUrl;
-                                link.download = filename;
-                                document.body.appendChild(link);
-                                link.click();
-                                document.body.removeChild(link);
-                                
-                                setTimeout(() => {
-                                    window.URL.revokeObjectURL(blobUrl);
-                                }, 100);
-                                
-                                showSuccess('Download complete!');
-                            } else {
-                                throw new Error('File too small - invalid video');
-                            }
-                        } else {
-                            throw new Error('CORS_BLOCKED');
+                        if (contentDisposition) {
+                            const match = contentDisposition.match(/filename="?([^"]+)"?/);
+                            if (match) filename = match[1];
                         }
-                    } catch (corsError) {
+                        
+                        const blobUrl = window.URL.createObjectURL(blob);
                         const link = document.createElement('a');
-                        link.href = `/api/proxy?url=${encodeURIComponent(data.download_url)}&filename=${encodeURIComponent(filename)}`;
+                        link.href = blobUrl;
                         link.download = filename;
                         document.body.appendChild(link);
                         link.click();
                         document.body.removeChild(link);
                         
-                        showSuccess('Download started! Check your downloads folder.');
+                        setTimeout(() => {
+                            window.URL.revokeObjectURL(blobUrl);
+                        }, 100);
+                        
+                        showSuccess('Download complete!');
+                    } else {
+                        const errorData = await streamResponse.json();
+                        throw new Error(errorData.error || 'Failed to download');
                     }
                 } else {
-                    throw new Error('No download URL received');
+                    // For other platforms, use the old method
+                    const formatId = document.getElementById('formatSelect').value;
+                    const response = await fetch('/api/download', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: currentUrl, format_id: formatId })
+                    });
+                    
+                    const data = await response.json();
+                    
+                    if (!response.ok) {
+                        throw new Error(data.error || 'Failed to download');
+                    }
+                    
+                    if (data.download_url) {
+                        const filename = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                        
+                        try {
+                            const videoResponse = await fetch(data.download_url, { 
+                                mode: 'cors',
+                                credentials: 'omit',
+                                headers: { 'Accept': '*/*' } 
+                            });
+                            
+                            if (videoResponse.ok) {
+                                const blob = await videoResponse.blob();
+                                
+                                if (blob.size > 1000) {
+                                    const blobUrl = window.URL.createObjectURL(blob);
+                                    const link = document.createElement('a');
+                                    link.href = blobUrl;
+                                    link.download = filename;
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                    
+                                    setTimeout(() => {
+                                        window.URL.revokeObjectURL(blobUrl);
+                                    }, 100);
+                                    
+                                    showSuccess('Download complete!');
+                                } else {
+                                    throw new Error('File too small - invalid video');
+                                }
+                            } else {
+                                throw new Error('CORS_BLOCKED');
+                            }
+                        } catch (corsError) {
+                            const link = document.createElement('a');
+                            link.href = `/api/proxy?url=${encodeURIComponent(data.download_url)}&filename=${encodeURIComponent(filename)}`;
+                            link.download = filename;
+                            document.body.appendChild(link);
+                            link.click();
+                            document.body.removeChild(link);
+                            
+                            showSuccess('Download started! Check your downloads folder.');
+                        }
+                    } else {
+                        throw new Error('No download URL received');
+                    }
                 }
             } catch (error) {
                 showError(error.message);
