@@ -286,16 +286,45 @@
                 }
 
                 if (data.download_url) {
-                    const link = document.createElement('a');
-                    link.href = data.download_url;
-                    link.download = `${data.title}.${data.ext}`;
-                    link.target = '_blank';
-                    document.body.appendChild(link);
-                    link.click();
-                    document.body.removeChild(link);
+                    downloadBtn.textContent = '⏳ Downloading...';
                     
-                    showError('✅ Download started! Your video should begin downloading shortly.', 'info');
-                    downloadBtn.textContent = '✅ Download Started!';
+                    try {
+                        const videoResponse = await fetch(data.download_url, {
+                            mode: 'cors',
+                            headers: {
+                                'Accept': '*/*'
+                            }
+                        });
+                        
+                        if (!videoResponse.ok) {
+                            throw new Error('CORS_BLOCKED');
+                        }
+                        
+                        const blob = await videoResponse.blob();
+                        const blobUrl = window.URL.createObjectURL(blob);
+                        
+                        const link = document.createElement('a');
+                        link.href = blobUrl;
+                        link.download = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                        
+                        window.URL.revokeObjectURL(blobUrl);
+                        
+                        showError('✅ Download complete! Check your downloads folder.', 'info');
+                        downloadBtn.textContent = '✅ Downloaded!';
+                    } catch (corsError) {
+                        const link = document.createElement('a');
+                        link.href = `/api/proxy?url=${encodeURIComponent(data.download_url)}&filename=${encodeURIComponent(data.title || 'video')}.${data.ext || 'mp4'}`;
+                        link.download = `${data.title || 'video'}.${data.ext || 'mp4'}`;
+                        document.body.appendChild(link);
+                        link.click();
+                        document.body.removeChild(link);
+                        
+                        showError('✅ Download started! Check your downloads folder.', 'info');
+                        downloadBtn.textContent = '✅ Download Started!';
+                    }
                     
                     setTimeout(() => {
                         downloadBtn.textContent = '⬇️ Download Video';

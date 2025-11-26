@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_from_directory
+from flask import Flask, request, jsonify, send_from_directory, Response, stream_with_context
 from flask_cors import CORS
 import yt_dlp
 import traceback
@@ -13,6 +13,10 @@ COBALT_API = "https://api.cobalt.tools"
 def is_youtube_url(url):
     youtube_patterns = ['youtube.com', 'youtu.be', 'youtube.co']
     return any(pattern in url.lower() for pattern in youtube_patterns)
+
+def is_instagram_url(url):
+    instagram_patterns = ['instagram.com', 'instagr.am']
+    return any(pattern in url.lower() for pattern in instagram_patterns)
 
 def get_video_via_cobalt(url):
     try:
@@ -121,6 +125,12 @@ def get_video_info():
         except Exception as ydl_error:
             error_str = str(ydl_error).lower()
             
+            if 'login' in error_str or 'rate-limit' in error_str or 'cookies' in error_str:
+                if is_instagram_url(url):
+                    return jsonify({
+                        'error': 'Instagram requires login to access this content. Unfortunately, Instagram blocks most automated downloads from servers. Try public Instagram Reels or posts that don\'t require authentication.'
+                    }), 503
+            
             if 'sign in' in error_str or 'bot' in error_str or 'confirm' in error_str:
                 if is_youtube_url(url):
                     cobalt_result = get_video_via_cobalt(url)
@@ -137,7 +147,7 @@ def get_video_info():
                         })
                 
                 return jsonify({
-                    'error': 'YouTube is currently blocking requests from this server. This is a known limitation with YouTube. Try other platforms like TikTok, Instagram, Twitter, etc. which work perfectly!'
+                    'error': 'YouTube is currently blocking requests from this server. This is a known limitation with YouTube. Try other platforms like TikTok, Facebook, Twitter, etc. which work perfectly!'
                 }), 503
             
             raise ydl_error
@@ -150,6 +160,11 @@ def get_video_info():
         if '\x1b[' in clean_error:
             import re
             clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
+        
+        if is_instagram_url(url) and ('login' in clean_error.lower() or 'rate-limit' in clean_error.lower() or 'cookies' in clean_error.lower()):
+            return jsonify({
+                'error': 'Instagram requires login to access this content. This is a platform limitation - try public content or use other platforms like TikTok, Facebook, or Twitter.'
+            }), 503
         
         return jsonify({'error': f'Failed to extract video info: {clean_error}'}), 500
 
@@ -256,6 +271,52 @@ def download_video():
             clean_error = re.sub(r'\x1b\[[0-9;]*m', '', clean_error)
         
         return jsonify({'error': f'Failed to get download link: {clean_error}'}), 500
+
+@app.route('/api/proxy', methods=['GET'])
+def proxy_download():
+    url = request.args.get('url')
+    filename = request.args.get('filename', 'video.mp4')
+    
+    if not url:
+        return jsonify({'error': 'No URL provided'}), 400
+    
+    try:
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': '*/*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Referer': url
+        }
+        
+        resp = requests.get(url, headers=headers, stream=True, timeout=60)
+        resp.raise_for_status()
+        
+        content_type = resp.headers.get('Content-Type', 'video/mp4')
+        
+        def generate():
+            for chunk in resp.iter_content(chunk_size=8192):
+                if chunk:
+                    yield chunk
+        
+        response = Response(
+            stream_with_context(generate()),
+            content_type=content_type
+        )
+        response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response.headers['Access-Control-Allow-Origin'] = '*'
+        
+        content_length = resp.headers.get('Content-Length')
+        if content_length:
+            response.headers['Content-Length'] = content_length
+        
+        return response
+        
+    except requests.exceptions.Timeout:
+        return jsonify({'error': 'Download timeout - video may be too large'}), 504
+    except requests.exceptions.RequestException as e:
+        return jsonify({'error': f'Failed to download: {str(e)}'}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
