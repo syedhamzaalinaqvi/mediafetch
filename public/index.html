@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediaFetch - Download Videos from Any Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        .glass {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .loader {
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-top: 3px solid white;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
+        }
+        .platform-badge {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+    <div class="max-w-4xl mx-auto">
+        <!-- Header -->
+        <div class="text-center mb-8 fade-in">
+            <h1 class="text-5xl md:text-6xl font-bold text-white mb-3">
+                🎬 MediaFetch
+            </h1>
+            <p class="text-white text-lg md:text-xl opacity-90">
+                Download videos from YouTube, Instagram, TikTok, Facebook & 1000+ sites
+            </p>
+        </div>
+
+        <!-- Main Card -->
+        <div class="glass rounded-2xl p-6 md:p-8 mb-6 shadow-2xl fade-in">
+            <!-- URL Input -->
+            <div class="mb-6">
+                <label class="block text-white text-sm font-semibold mb-2">
+                    Enter Video URL
+                </label>
+                <div class="flex gap-3">
+                    <input 
+                        type="text" 
+                        id="videoUrl" 
+                        placeholder="https://www.youtube.com/watch?v=..."
+                        class="flex-1 px-4 py-3 rounded-lg bg-white/20 text-white placeholder-white/60 border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50 transition"
+                    />
+                    <button 
+                        onclick="fetchVideoInfo()" 
+                        id="fetchBtn"
+                        class="btn-primary text-white px-6 py-3 rounded-lg font-semibold shadow-lg"
+                    >
+                        Fetch
+                    </button>
+                </div>
+                <p class="text-white/70 text-sm mt-2">
+                    ✨ Supports: YouTube, Instagram, TikTok, Facebook, Twitter, Reddit, Vimeo & more
+                </p>
+            </div>
+
+            <!-- Loading -->
+            <div id="loading" class="hidden text-center py-8">
+                <div class="loader mx-auto mb-4"></div>
+                <p class="text-white">Fetching video information...</p>
+            </div>
+
+            <!-- Error -->
+            <div id="error" class="hidden bg-red-500/20 border border-red-500/50 rounded-lg p-4 mb-4">
+                <p class="text-white" id="errorMessage"></p>
+            </div>
+
+            <!-- Video Info -->
+            <div id="videoInfo" class="hidden">
+                <div class="bg-white/10 rounded-lg p-4 mb-4">
+                    <div class="flex flex-col md:flex-row gap-4">
+                        <img id="thumbnail" src="" alt="Video Thumbnail" class="w-full md:w-48 h-auto rounded-lg shadow-lg">
+                        <div class="flex-1">
+                            <h2 id="videoTitle" class="text-white text-xl font-bold mb-2"></h2>
+                            <p class="text-white/80 text-sm mb-2">
+                                <span class="platform-badge" id="platform"></span>
+                                <span class="ml-2">👤 <span id="uploader"></span></span>
+                            </p>
+                            <p class="text-white/70 text-sm" id="duration"></p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Format Selection -->
+                <div class="mb-4">
+                    <label class="block text-white text-sm font-semibold mb-2">
+                        Select Quality
+                    </label>
+                    <select 
+                        id="formatSelect" 
+                        class="w-full px-4 py-3 rounded-lg bg-white/20 text-white border border-white/30 focus:outline-none focus:ring-2 focus:ring-white/50"
+                    >
+                    </select>
+                </div>
+
+                <!-- Download Button -->
+                <button 
+                    onclick="downloadVideo()" 
+                    class="w-full btn-primary text-white py-4 rounded-lg font-bold text-lg shadow-lg"
+                >
+                    ⬇️ Download Video
+                </button>
+            </div>
+        </div>
+
+        <!-- Features -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 fade-in">
+            <div class="glass rounded-xl p-4 text-center">
+                <div class="text-3xl mb-2">⚡</div>
+                <h3 class="text-white font-semibold mb-1">Fast & Reliable</h3>
+                <p class="text-white/70 text-sm">High-speed downloads with no limits</p>
+            </div>
+            <div class="glass rounded-xl p-4 text-center">
+                <div class="text-3xl mb-2">🔒</div>
+                <h3 class="text-white font-semibold mb-1">100% Secure</h3>
+                <p class="text-white/70 text-sm">No data stored, complete privacy</p>
+            </div>
+            <div class="glass rounded-xl p-4 text-center">
+                <div class="text-3xl mb-2">🌐</div>
+                <h3 class="text-white font-semibold mb-1">1000+ Sites</h3>
+                <p class="text-white/70 text-sm">Support for all major platforms</p>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="text-center mt-8 text-white/60 text-sm">
+            <p>© 2025 MediaFetch. Made with ❤️ for the internet.</p>
+        </div>
+    </div>
+
+    <script>
+        let currentUrl = '';
+        let videoFormats = [];
+
+        async function fetchVideoInfo() {
+            const url = document.getElementById('videoUrl').value.trim();
+            
+            if (!url) {
+                showError('Please enter a valid URL');
+                return;
+            }
+
+            currentUrl = url;
+            
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('error').classList.add('hidden');
+            document.getElementById('videoInfo').classList.add('hidden');
+            document.getElementById('fetchBtn').disabled = true;
+
+            try {
+                const response = await fetch('/api/info', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ url: url })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Failed to fetch video info');
+                }
+
+                displayVideoInfo(data);
+            } catch (error) {
+                showError(error.message);
+            } finally {
+                document.getElementById('loading').classList.add('hidden');
+                document.getElementById('fetchBtn').disabled = false;
+            }
+        }
+
+        function displayVideoInfo(data) {
+            document.getElementById('thumbnail').src = data.thumbnail;
+            document.getElementById('videoTitle').textContent = data.title;
+            document.getElementById('platform').textContent = data.platform;
+            document.getElementById('uploader').textContent = data.uploader;
+            document.getElementById('duration').textContent = formatDuration(data.duration);
+
+            videoFormats = data.formats;
+            const formatSelect = document.getElementById('formatSelect');
+            formatSelect.innerHTML = '';
+
+            if (data.formats && data.formats.length > 0) {
+                data.formats.forEach(format => {
+                    const option = document.createElement('option');
+                    option.value = format.format_id;
+                    const sizeText = format.filesize ? ` (${formatFileSize(format.filesize)})` : '';
+                    option.textContent = `${format.quality} - ${format.ext.toUpperCase()}${sizeText}`;
+                    formatSelect.appendChild(option);
+                });
+            } else {
+                const option = document.createElement('option');
+                option.value = 'best';
+                option.textContent = 'Best Quality Available';
+                formatSelect.appendChild(option);
+            }
+
+            document.getElementById('videoInfo').classList.remove('hidden');
+            document.getElementById('videoInfo').classList.add('fade-in');
+        }
+
+        async function downloadVideo() {
+            const formatId = document.getElementById('formatSelect').value;
+            const downloadBtn = event.target;
+            
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = '⏳ Getting download link...';
+            
+            try {
+                const response = await fetch('/api/download', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ 
+                        url: currentUrl,
+                        format_id: formatId 
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.error || 'Failed to get download link');
+                }
+
+                if (data.download_url) {
+                    const link = document.createElement('a');
+                    link.href = data.download_url;
+                    link.download = `${data.title}.${data.ext}`;
+                    link.target = '_blank';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    
+                    showError('✅ Download started! Your video should begin downloading shortly.', 'info');
+                    downloadBtn.textContent = '✅ Download Started!';
+                    
+                    setTimeout(() => {
+                        downloadBtn.textContent = '⬇️ Download Video';
+                        downloadBtn.disabled = false;
+                    }, 3000);
+                } else {
+                    throw new Error('No download URL received');
+                }
+            } catch (error) {
+                showError(error.message);
+                downloadBtn.textContent = '⬇️ Download Video';
+                downloadBtn.disabled = false;
+            }
+        }
+
+        function showError(message, type = 'error') {
+            const errorDiv = document.getElementById('error');
+            const errorMessage = document.getElementById('errorMessage');
+            errorMessage.textContent = message;
+            errorDiv.classList.remove('hidden', 'bg-red-500/20', 'border-red-500/50', 'bg-blue-500/20', 'border-blue-500/50');
+            
+            if (type === 'info') {
+                errorDiv.classList.add('bg-blue-500/20', 'border-blue-500/50');
+            } else {
+                errorDiv.classList.add('bg-red-500/20', 'border-red-500/50');
+            }
+        }
+
+        function formatDuration(seconds) {
+            if (!seconds) return 'Unknown duration';
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const secs = Math.floor(seconds % 60);
+            
+            if (hours > 0) {
+                return `⏱️ ${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            }
+            return `⏱️ ${minutes}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function formatFileSize(bytes) {
+            if (!bytes) return '';
+            const mb = bytes / (1024 * 1024);
+            if (mb > 1024) {
+                return `${(mb / 1024).toFixed(2)} GB`;
+            }
+            return `${mb.toFixed(2)} MB`;
+        }
+
+        document.getElementById('videoUrl').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                fetchVideoInfo();
+            }
+        });
+    </script>
+</body>
+</html>
